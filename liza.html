@@ -1,0 +1,1329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title> &lt;3 </title>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+
+  <style>
+    /* Pure black full-viewport canvas with zero UI clutter or scrollbars */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      background-color: #000000;
+      color: #ffffff;
+      font-family: 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    /* Terminal Typography (Top-left anchored, large crisp monospace ~28px-32px on desktop) */
+    #terminal-container {
+      font-family: 'JetBrains Mono', 'Fira Code', 'Courier New', monospace;
+      font-size: clamp(19px, 2.45vw, 31px);
+      line-height: 1.48;
+      letter-spacing: 0.01em;
+      word-break: break-word;
+      white-space: pre-wrap;
+      transition: opacity 0.85s ease;
+    }
+
+    /* Exact prompt colors */
+    .prompt-user {
+      color: #22c55e;
+      text-shadow: 0 0 10px rgba(34, 197, 94, 0.25);
+    }
+
+    .prompt-colon,
+    .prompt-dollar {
+      color: #ffffff;
+    }
+
+    .prompt-path {
+      color: #3b82f6;
+      text-shadow: 0 0 10px rgba(59, 130, 246, 0.25);
+    }
+
+    .typed-text {
+      color: #f8fafc;
+    }
+
+    /* Blinking vertical bar cursor (2.5px wide white bar, ~530ms blink interval) */
+    .cursor {
+      display: inline-block;
+      width: 2.5px;
+      height: 1.12em;
+      background-color: #ffffff;
+      vertical-align: text-bottom;
+      margin-left: 2px;
+      box-shadow: 0 0 6px rgba(255, 255, 255, 0.65);
+      animation: cursor-blink 1.06s steps(1, end) infinite;
+    }
+
+    .cursor.solid {
+      animation: none;
+      opacity: 1;
+    }
+
+    @keyframes cursor-blink {
+      0%, 49.99% {
+        opacity: 1;
+      }
+      50%, 100% {
+        opacity: 0;
+      }
+    }
+
+    /* Full-viewport High-DPI HTML5 Canvas for the ASCII Bouquet */
+    #bouquet-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      background-color: #000000;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.65s ease;
+    }
+  </style>
+</head>
+<body class="bg-black w-screen h-screen overflow-hidden relative">
+  <main
+    id="terminal-wrapper"
+    class="fixed inset-0 z-10 p-5 sm:p-8 md:p-10 flex flex-col justify-start items-start pointer-events-none"
+  >
+    <div id="terminal-container" class="w-full max-w-full"></div>
+  </main>
+
+  <canvas id="bouquet-canvas"></canvas>
+
+  <script>
+
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.noiseBuffer = null;
+      }
+
+
+      unlock() {
+        try {
+          if (!this.ctx) {
+            const AudioCtx = window.AudioContext || window.webkitAudioContext;
+            if (!AudioCtx) return;
+            this.ctx = new AudioCtx();
+            this._buildNoiseBuffer();
+          }
+          if (this.ctx && this.ctx.state === 'suspended') {
+            this.ctx.resume().catch(() => {});
+          }
+        } catch (err) {
+		
+        }
+      }
+
+
+      _buildNoiseBuffer() {
+        if (!this.ctx) return;
+        const rate = this.ctx.sampleRate;
+        const len = Math.floor(rate * 0.12);
+        const buf = this.ctx.createBuffer(1, len, rate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < len; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (rate * 0.014));
+        }
+        this.noiseBuffer = buf;
+      }
+
+
+      playKeystroke(char = '') {
+        this.unlock();
+        if (!this.ctx || this.ctx.state !== 'running') return;
+
+        try {
+          const now = this.ctx.currentTime;
+          const isSpace = char === ' ';
+
+          if (this.noiseBuffer) {
+            const src = this.ctx.createBufferSource();
+            src.buffer = this.noiseBuffer;
+
+            const filter = this.ctx.createBiquadFilter();
+            filter.type = 'bandpass';
+            const freq = isSpace ? 1320 : 2050 + Math.random() * 950;
+            filter.frequency.setValueAtTime(freq, now);
+            filter.Q.setValueAtTime(1.7 + Math.random() * 1.1, now);
+
+            const gain = this.ctx.createGain();
+            const amp = (isSpace ? 0.22 : 0.16) + Math.random() * 0.05;
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(amp, now + 0.002);
+            gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.032);
+
+            src.connect(filter);
+            filter.connect(gain);
+            gain.connect(this.ctx.destination);
+            src.start(now);
+            src.stop(now + 0.038);
+          }
+
+          const osc = this.ctx.createOscillator();
+          const oscGain = this.ctx.createGain();
+          osc.type = 'triangle';
+          const basePitch = isSpace
+            ? 142 + Math.random() * 22
+            : 205 + Math.random() * 75;
+          osc.frequency.setValueAtTime(basePitch, now);
+          osc.frequency.exponentialRampToValueAtTime(64, now + 0.028);
+
+          oscGain.gain.setValueAtTime(0.09, now);
+          oscGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.03);
+
+          osc.connect(oscGain);
+          oscGain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.035);
+        } catch (err) {}
+      }
+
+
+      playBackspace() {
+        this.unlock();
+        if (!this.ctx || this.ctx.state !== 'running') return;
+
+        try {
+          const now = this.ctx.currentTime;
+
+          const osc = this.ctx.createOscillator();
+          const oscGain = this.ctx.createGain();
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(152 + Math.random() * 18, now);
+          osc.frequency.exponentialRampToValueAtTime(50, now + 0.044);
+
+          oscGain.gain.setValueAtTime(0.16, now);
+          oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
+
+          osc.connect(oscGain);
+          oscGain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.052);
+
+          if (this.noiseBuffer) {
+            const src = this.ctx.createBufferSource();
+            src.buffer = this.noiseBuffer;
+
+            const filter = this.ctx.createBiquadFilter();
+            filter.type = 'lowpass';
+            filter.frequency.setValueAtTime(1080 + Math.random() * 240, now);
+
+            const gain = this.ctx.createGain();
+            gain.gain.setValueAtTime(0.13, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.034);
+
+            src.connect(filter);
+            filter.connect(gain);
+            gain.connect(this.ctx.destination);
+            src.start(now);
+            src.stop(now + 0.038);
+          }
+        } catch (err) {}
+      }
+
+
+      playEnter() {
+        this.unlock();
+        if (!this.ctx || this.ctx.state !== 'running') return;
+
+        try {
+          const now = this.ctx.currentTime;
+
+          if (this.noiseBuffer) {
+            const src = this.ctx.createBufferSource();
+            src.buffer = this.noiseBuffer;
+
+            const filter = this.ctx.createBiquadFilter();
+            filter.type = 'bandpass';
+            filter.frequency.setValueAtTime(1740, now);
+            filter.Q.setValueAtTime(1.35, now);
+
+            const gain = this.ctx.createGain();
+            gain.gain.setValueAtTime(0.26, now);
+            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.054);
+
+            src.connect(filter);
+            filter.connect(gain);
+            gain.connect(this.ctx.destination);
+            src.start(now);
+            src.stop(now + 0.058);
+          }
+
+          const osc = this.ctx.createOscillator();
+          const oscGain = this.ctx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(188, now);
+          osc.frequency.exponentialRampToValueAtTime(56, now + 0.058);
+
+          oscGain.gain.setValueAtTime(0.19, now);
+          oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.064);
+
+          osc.connect(oscGain);
+          oscGain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.068);
+        } catch (err) {}
+      }
+
+
+      playWaterDroplet() {
+        this.unlock();
+        if (!this.ctx || this.ctx.state !== 'running') return;
+
+        try {
+          const now = this.ctx.currentTime;
+          const osc = this.ctx.createOscillator();
+          const gain = this.ctx.createGain();
+
+          osc.type = 'sine';
+          const f0 = 510 + Math.random() * 260;
+          const f1 = f0 * (1.45 + Math.random() * 0.25);
+          osc.frequency.setValueAtTime(f0, now);
+          osc.frequency.exponentialRampToValueAtTime(f1, now + 0.085);
+
+          gain.gain.setValueAtTime(0.0005, now);
+          gain.gain.linearRampToValueAtTime(0.055 + Math.random() * 0.02, now + 0.012);
+          gain.gain.exponentialRampToValueAtTime(0.0005, now + 0.115);
+
+          osc.connect(gain);
+          gain.connect(this.ctx.destination);
+          osc.start(now);
+          osc.stop(now + 0.125);
+        } catch (err) {}
+      }
+    }
+
+    const sound = new SoundEngine();
+
+    sound.unlock();
+    ['pointerdown', 'mousedown', 'touchstart', 'keydown', 'click'].forEach((evt) => {
+      window.addEventListener(evt, () => sound.unlock(), { passive: true, capture: true });
+    });
+
+    const terminalWrapper = document.getElementById('terminal-wrapper');
+    const terminalContainer = document.getElementById('terminal-container');
+    let activeCursor = null;
+
+    function sleep(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    function randInt(min, max) {
+      return Math.floor(Math.random() * (max - min + 1)) + min;
+    }
+
+    function appendPromptLine() {
+      if (activeCursor && activeCursor.parentNode) {
+        activeCursor.parentNode.removeChild(activeCursor);
+      }
+
+      const line = document.createElement('div');
+      line.className = 'mb-1';
+
+      const promptSpan = document.createElement('span');
+      promptSpan.innerHTML =
+        `<span class="prompt-user">user@NIKO</span>` +
+        `<span class="prompt-colon">:</span>` +
+        `<span class="prompt-path">/Goneba/Agu-Baiebis-Sia/Liza</span>` +
+        `<span class="prompt-dollar">$</span> `;
+
+      const textSpan = document.createElement('span');
+      textSpan.className = 'typed-text';
+
+      const cursorSpan = document.createElement('span');
+      cursorSpan.className = 'cursor';
+      activeCursor = cursorSpan;
+
+      line.appendChild(promptSpan);
+      line.appendChild(textSpan);
+      line.appendChild(cursorSpan);
+      terminalContainer.appendChild(line);
+
+      return textSpan;
+    }
+
+
+    async function typeString(targetEl, str, style = 'normal') {
+      if (activeCursor) activeCursor.classList.add('solid');
+
+      for (let i = 0; i < str.length; i++) {
+        const ch = str[i];
+        targetEl.textContent += ch;
+        sound.playKeystroke(ch);
+
+        let delay = 110;
+        if (style === 'slow-human') {
+          delay = randInt(115, 285);
+          if (Math.random() < 0.16) delay += randInt(70, 165);
+        } else if (style === 'slow-liza') {
+          delay = randInt(235, 390);
+        } else if (style === 'slow-ily') {
+          delay = randInt(250, 410);
+        } else if (style === 'normal') {
+          delay = randInt(80, 155);
+          if (Math.random() < 0.14) delay += randInt(45, 110);
+        } else if (style === 'natural-sentence') {
+          delay = randInt(68, 175);
+          if (ch === ' ' || ch === '"' || ch === ':') delay += randInt(45, 115);
+          if (ch === 'd' && i > 0 && str[i - 1] === 'd') {
+            delay = randInt(42, 78);
+          }
+        } else if (style === 'rapid') {
+          delay = randInt(42, 82);
+        }
+
+        await sleep(delay);
+      }
+
+      if (activeCursor) activeCursor.classList.remove('solid');
+    }
+
+
+    async function backspaceCount(targetEl, count) {
+      if (activeCursor) activeCursor.classList.add('solid');
+
+      for (let i = 0; i < count; i++) {
+        targetEl.textContent = targetEl.textContent.slice(0, -1);
+        sound.playBackspace();
+        await sleep(randInt(52, 92));
+      }
+
+      if (activeCursor) activeCursor.classList.remove('solid');
+    }
+
+
+    async function pressEnter() {
+      sound.playEnter();
+      await sleep(randInt(110, 185));
+      return appendPromptLine();
+    }
+
+
+    async function runTerminalSequence() {
+      await sleep(350);
+
+      let currentText = appendPromptLine();
+      await sleep(4000);
+
+      const firstLineDraft = 'Lizaaa, rogor xarrr???';
+      await typeString(currentText, firstLineDraft, 'slow-human');
+
+
+      await sleep(700);
+      await backspaceCount(currentText, firstLineDraft.length);
+      await sleep(240);
+      await typeString(currentText, 'Rogor xar?', 'slow-human');
+      await sleep(550);
+      currentText = await pressEnter();
+      await sleep(350);
+
+      await typeString(
+        currentText,
+        'imenaa shen bay harbor butcher ki ara "ori nabijis yasabi" unda gerqvas :ddddd',
+        'natural-sentence'
+      );
+      await sleep(800);
+      currentText = await pressEnter();
+
+      await typeString(currentText, 'Liza', 'slow-liza');
+      await sleep(650);
+      currentText = await pressEnter();
+
+      await typeString(currentText, 'Lizaaa', 'normal');
+      await sleep(650);
+      currentText = await pressEnter();
+
+      await typeString(currentText, 'Ragac unda gitxra', 'normal');
+      await sleep(750);
+      currentText = await pressEnter();
+
+      const shyLove = 'ly<3';
+      await typeString(currentText, shyLove, 'slow-ily');
+
+      await sleep(2000);
+
+      await backspaceCount(currentText, shyLove.length);
+      await sleep(160);
+      await typeString(currentText, 'Miyvarxarr', 'rapid');
+      await sleep(420);
+      currentText = await pressEnter();
+
+      await typeString(currentText, '<3', 'normal');
+
+      await sleep(1800);
+      terminalContainer.style.opacity = '0';
+      await sleep(880);
+      terminalContainer.innerHTML = '';
+      terminalWrapper.style.display = 'none';
+
+      await sleep(250);
+      startBouquetAnimation();
+    }
+
+
+    const canvas = document.getElementById('bouquet-canvas');
+    const ctx = canvas.getContext('2d', { alpha: false });
+
+    const COLS = 132;
+    const ROWS = 68;
+    const CENTER_COL = COLS / 2; 
+
+    let dpr = 1;
+    let viewW = window.innerWidth;
+    let viewH = window.innerHeight;
+    let fontSize = 8.5;
+    let cellW = 5.1;
+    let cellH = 9.0;
+    let originX = 0;
+    let originY = 0;
+
+
+    function resizeCanvas() {
+      dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      viewW = window.innerWidth;
+      viewH = window.innerHeight;
+
+      canvas.width = Math.floor(viewW * dpr);
+      canvas.height = Math.floor(viewH * dpr);
+      canvas.style.width = `${viewW}px`;
+      canvas.style.height = `${viewH}px`;
+
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const maxFontByW = (viewW * 0.96) / (COLS * 0.602);
+      const maxFontByH = (viewH * 0.90) / (ROWS * 1.06);
+      fontSize = Math.max(5.8, Math.min(8.8, maxFontByW, maxFontByH));
+
+      ctx.font = `600 ${fontSize}px 'JetBrains Mono', 'Fira Code', 'Courier New', monospace`;
+      ctx.textBaseline = 'top';
+      ctx.textAlign = 'left';
+
+      const measured = ctx.measureText('M').width;
+      cellW = measured > 0 ? measured : fontSize * 0.602;
+      cellH = fontSize * 1.06;
+
+      originX = Math.floor((viewW - COLS * cellW) * 0.5);
+      originY = Math.floor(viewH - ROWS * cellH);
+    }
+
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    /* --- Color & Math Utilities --- */
+    function clamp(v, min, max) {
+      return v < min ? min : v > max ? max : v;
+    }
+
+    function smoothstep(edge0, edge1, x) {
+      const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+      return t * t * (3 - 2 * t);
+    }
+
+    function mixColor(c1, c2, t) {
+      const k = clamp(t, 0, 1);
+      return [
+        Math.round(c1[0] + (c2[0] - c1[0]) * k),
+        Math.round(c1[1] + (c2[1] - c1[1]) * k),
+        Math.round(c1[2] + (c2[2] - c1[2]) * k),
+      ];
+    }
+
+    function rgbStr(rgb, brightness = 1.0) {
+      const r = clamp(Math.round(rgb[0] * brightness), 0, 255);
+      const g = clamp(Math.round(rgb[1] * brightness), 0, 255);
+      const b = clamp(Math.round(rgb[2] * brightness), 0, 255);
+      return `rgb(${r},${g},${b})`;
+    }
+
+    /**
+     * Evaluates a quadratic Bezier curve at parameter t in [0, 1].
+     */
+    function evalQuadBezier(p0, p1, p2, t) {
+      const inv = 1 - t;
+      return {
+        x: inv * inv * p0.x + 2 * inv * t * p1.x + t * t * p2.x,
+        y: inv * inv * p0.y + 2 * inv * t * p1.y + t * t * p2.y,
+      };
+    }
+
+
+    function distToBezier(px, py, p0, p1, p2, maxT = 1.0) {
+      let minDist = Infinity;
+      let bestT = 0;
+      let bestTangent = { x: 0, y: -1 };
+      const steps = 22;
+
+      for (let i = 0; i <= steps; i++) {
+        const t = (i / steps) * maxT;
+        const pt = evalQuadBezier(p0, p1, p2, t);
+        const dx = px - pt.x;
+        const dy = py - pt.y;
+        const d = Math.hypot(dx * 0.72, dy);
+        if (d < minDist) {
+          minDist = d;
+          bestT = t;
+          const dt = 0.02;
+          const pt2 = evalQuadBezier(p0, p1, p2, Math.min(maxT, t + dt));
+          bestTangent = { x: pt2.x - pt.x, y: pt2.y - pt.y };
+        }
+      }
+      return { dist: minDist, t: bestT, tangent: bestTangent };
+    }
+
+
+    const VASE_TOP_Y = 47;
+    const VASE_BOT_Y = ROWS - 1; 
+
+
+    const BLOSSOMS = [
+
+      {
+        type: 'rose',
+        x: 56,
+        y: 26,
+        r: 10.6,
+        startG: 0.42,
+        endG: 0.90,
+        deep: [148, 16, 52],
+        mid: [236, 52, 102],
+        light: [255, 198, 218],
+        core: [255, 224, 102],
+        stemStart: { x: 63, y: 48 },
+        stemCtrl: { x: 58, y: 38 },
+        stemStartG: 0.12,
+        stemEndG: 0.48,
+      },
+      {
+        type: 'rose',
+        x: 75,
+        y: 28,
+        r: 10.2,
+        startG: 0.45,
+        endG: 0.93,
+        deep: [158, 18, 48],
+        mid: [244, 63, 94],
+        light: [254, 205, 211],
+        core: [253, 224, 71],
+        stemStart: { x: 69, y: 48 },
+        stemCtrl: { x: 74, y: 39 },
+        stemStartG: 0.14,
+        stemEndG: 0.50,
+      },
+      {
+        type: 'rose',
+        x: 65,
+        y: 15,
+        r: 9.6,
+        startG: 0.48,
+        endG: 0.96,
+        deep: [168, 24, 96],
+        mid: [244, 114, 182],
+        light: [253, 242, 248],
+        core: [254, 240, 138],
+        stemStart: { x: 66, y: 48 },
+        stemCtrl: { x: 65, y: 31 },
+        stemStartG: 0.10,
+        stemEndG: 0.52,
+      },
+
+
+      {
+        type: 'tulip',
+        x: 42,
+        y: 17,
+        r: 8.6,
+        tilt: -0.28,
+        startG: 0.44,
+        endG: 0.91,
+        deep: [194, 65, 12],
+        mid: [251, 146, 60],
+        light: [254, 215, 170],
+        stemStart: { x: 60, y: 48 },
+        stemCtrl: { x: 48, y: 34 },
+        stemStartG: 0.15,
+        stemEndG: 0.49,
+      },
+      {
+        type: 'tulip',
+        x: 89,
+        y: 18,
+        r: 8.6,
+        tilt: 0.28,
+        startG: 0.46,
+        endG: 0.92,
+        deep: [190, 24, 93],
+        mid: [251, 113, 133],
+        light: [252, 207, 232],
+        stemStart: { x: 72, y: 48 },
+        stemCtrl: { x: 83, y: 34 },
+        stemStartG: 0.16,
+        stemEndG: 0.50,
+      },
+      {
+        type: 'tulip',
+        x: 33,
+        y: 30,
+        r: 7.8,
+        tilt: -0.45,
+        startG: 0.48,
+        endG: 0.94,
+        deep: [217, 70, 22],
+        mid: [253, 164, 92],
+        light: [255, 237, 213],
+        stemStart: { x: 58, y: 48 },
+        stemCtrl: { x: 42, y: 41 },
+        stemStartG: 0.18,
+        stemEndG: 0.52,
+      },
+
+      {
+        type: 'wildflower',
+        x: 96,
+        y: 31,
+        r: 7.9,
+        petals: 9,
+        startG: 0.50,
+        endG: 0.95,
+        deep: [180, 115, 8],
+        mid: [250, 204, 21],
+        light: [254, 249, 195],
+        core: [120, 53, 15],
+        stemStart: { x: 74, y: 48 },
+        stemCtrl: { x: 88, y: 41 },
+        stemStartG: 0.18,
+        stemEndG: 0.54,
+      },
+      {
+        type: 'wildflower',
+        x: 44,
+        y: 38,
+        r: 7.0,
+        petals: 8,
+        startG: 0.52,
+        endG: 0.96,
+        deep: [202, 138, 4],
+        mid: [253, 224, 71],
+        light: [254, 252, 232],
+        core: [146, 64, 14],
+        stemStart: { x: 59, y: 48 },
+        stemCtrl: { x: 50, y: 44 },
+        stemStartG: 0.20,
+        stemEndG: 0.55,
+      },
+      {
+        type: 'wildflower',
+        x: 52,
+        y: 9,
+        r: 6.2,
+        petals: 8,
+        startG: 0.54,
+        endG: 0.98,
+        deep: [202, 138, 4],
+        mid: [250, 204, 21],
+        light: [254, 249, 195],
+        core: [133, 77, 14],
+        stemStart: { x: 64, y: 48 },
+        stemCtrl: { x: 56, y: 26 },
+        stemStartG: 0.15,
+        stemEndG: 0.56,
+      },
+
+      {
+        type: 'wildflower',
+        x: 79,
+        y: 9,
+        r: 6.5,
+        petals: 8,
+        startG: 0.54,
+        endG: 0.98,
+        deep: [109, 40, 217],
+        mid: [167, 139, 250],
+        light: [237, 233, 254],
+        core: [250, 204, 21],
+        stemStart: { x: 68, y: 48 },
+        stemCtrl: { x: 75, y: 26 },
+        stemStartG: 0.16,
+        stemEndG: 0.56,
+      },
+      {
+        type: 'wildflower',
+        x: 86,
+        y: 39,
+        r: 6.8,
+        petals: 8,
+        startG: 0.52,
+        endG: 0.97,
+        deep: [124, 58, 237],
+        mid: [196, 181, 253],
+        light: [245, 243, 255],
+        core: [253, 224, 71],
+        stemStart: { x: 73, y: 48 },
+        stemCtrl: { x: 81, y: 44 },
+        stemStartG: 0.20,
+        stemEndG: 0.55,
+      },
+    ];
+
+    const LEAVES = [
+      { bx: 53, by: 46, tx: 34, ty: 42, w: 3.4, startG: 0.26, endG: 0.62 },
+      { bx: 79, by: 46, tx: 98, ty: 42, w: 3.4, startG: 0.26, endG: 0.62 },
+      { bx: 51, by: 47, tx: 39, ty: 49, w: 2.8, startG: 0.28, endG: 0.64 },
+      { bx: 81, by: 47, tx: 93, ty: 49, w: 2.8, startG: 0.28, endG: 0.64 },
+
+      { bx: 52, by: 36, tx: 36, ty: 24, w: 3.2, startG: 0.34, endG: 0.70 },
+      { bx: 80, by: 36, tx: 96, ty: 24, w: 3.2, startG: 0.34, endG: 0.70 },
+      { bx: 57, by: 22, tx: 46, ty: 12, w: 2.7, startG: 0.38, endG: 0.74 },
+      { bx: 75, by: 22, tx: 86, ty: 12, w: 2.7, startG: 0.38, endG: 0.74 },
+      { bx: 61, by: 34, tx: 48, ty: 32, w: 3.0, startG: 0.32, endG: 0.68 },
+      { bx: 71, by: 34, tx: 84, ty: 32, w: 3.0, startG: 0.32, endG: 0.68 },
+      { bx: 65, by: 25, tx: 60, ty: 10, w: 2.5, startG: 0.40, endG: 0.76 },
+      { bx: 67, by: 25, tx: 72, ty: 10, w: 2.5, startG: 0.40, endG: 0.76 },
+    ];
+
+    const BABYS_BREATH = [
+      { x: 47, y: 23 }, { x: 49, y: 21 }, { x: 45, y: 25 },
+      { x: 83, y: 23 }, { x: 85, y: 21 }, { x: 81, y: 25 },
+      { x: 64, y: 24 }, { x: 67, y: 23 }, { x: 62, y: 22 },
+      { x: 58, y: 11 }, { x: 72, y: 11 }, { x: 65, y: 6 },
+      { x: 37, y: 23 }, { x: 94, y: 24 }, { x: 53, y: 36 },
+      { x: 78, y: 36 }, { x: 40, y: 34 }, { x: 91, y: 35 },
+    ];
+
+
+    function sampleBlossom(b, col, row, p, time) {
+      if (p <= 0.01) return null;
+
+      const radius = b.r * (0.28 + 0.72 * smoothstep(0, 1, p));
+      const dx = (col - b.x) * 0.62; // aspect-ratio correction for tall monospace cells
+      const dy = row - b.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > radius * 1.15) return null;
+
+      const angle = Math.atan2(dy, dx);
+      const normR = dist / Math.max(0.01, radius);
+
+      const lightDot = clamp((-dx * 0.55 - dy * 0.75) / Math.max(1, radius) + 0.55, 0, 1);
+
+      if (b.type === 'rose') {
+        const spiral = Math.sin(normR * 13.5 - angle * 2.0 + Math.sin(angle * 3.0) * 0.65);
+        const outerWave = 1.0 + 0.09 * Math.cos(angle * 5.0 + normR * 3.0);
+        if (normR > outerWave) return null;
+
+        if (normR < 0.16 && p > 0.55) {
+          const ch = normR < 0.08 ? '@' : '*';
+          return { ch, color: rgbStr(b.core, 0.9 + 0.15 * Math.sin(time * 3 + col)), z: 30 };
+        }
+
+        const petalRidge = 0.5 + 0.5 * spiral;
+        const shade = clamp(petalRidge * 0.65 + lightDot * 0.35 - normR * 0.15, 0, 1);
+
+        let rgb;
+        if (shade < 0.45) {
+          rgb = mixColor(b.deep, b.mid, shade / 0.45);
+        } else {
+          rgb = mixColor(b.mid, b.light, (shade - 0.45) / 0.55);
+        }
+
+        let ch;
+        if (petalRidge < 0.22) ch = '@';
+        else if (petalRidge < 0.38) ch = '#';
+        else if (petalRidge < 0.54) ch = '%';
+        else if (petalRidge < 0.70) ch = Math.cos(angle) > 0 ? ')' : '(';
+        else if (petalRidge < 0.84) ch = '*';
+        else ch = '+';
+
+        return { ch, color: rgbStr(rgb), z: 28 };
+      }
+
+      if (b.type === 'tulip') {
+        const ca = Math.cos(b.tilt || 0);
+        const sa = Math.sin(b.tilt || 0);
+        const rx = dx * ca - dy * sa;
+        const ry = dx * sa + dy * ca;
+
+        const u = rx / (radius * 0.82);
+        const v = ry / (radius * 1.05); 
+
+        if (v < -0.95 || v > 0.92) return null;
+
+        const crownTips = 0.18 * Math.cos(u * Math.PI * 2.5);
+        const topEdge = -0.78 - crownTips * smoothstep(0.2, -0.8, v);
+        if (v < topEdge) return null;
+
+        const halfW = v > 0 ? Math.sqrt(Math.max(0, 1 - v * v)) * 0.95 : 0.95 + v * 0.22;
+        if (Math.abs(u) > halfW) return null;
+
+        const petalSeam = Math.min(Math.abs(u + 0.34), Math.abs(u - 0.34));
+        const isSeam = petalSeam < 0.08 && v < 0.45;
+        const shade = clamp(
+          0.45 + lightDot * 0.4 - v * 0.18 - (isSeam ? 0.32 : 0),
+          0,
+          1
+        );
+
+        const rgb =
+          shade < 0.48
+            ? mixColor(b.deep, b.mid, shade / 0.48)
+            : mixColor(b.mid, b.light, (shade - 0.48) / 0.52);
+
+        let ch;
+        if (isSeam) ch = u < 0 ? '(' : ')';
+        else if (shade < 0.32) ch = '#';
+        else if (shade < 0.52) ch = '%';
+        else if (shade < 0.72) ch = '|';
+        else ch = '*';
+
+        return { ch, color: rgbStr(rgb), z: 26 };
+      }
+
+      if (b.type === 'wildflower') {
+        const petals = b.petals || 8;
+        const petalShape = 0.72 + 0.28 * Math.abs(Math.cos((angle * petals) * 0.5));
+        if (normR > petalShape) return null;
+
+        if (normR < 0.28) {
+          const ch = normR < 0.14 ? '@' : '&';
+          return { ch, color: rgbStr(b.core, 0.95), z: 27 };
+        }
+
+        const rib = 0.5 + 0.5 * Math.cos(angle * petals);
+        const shade = clamp(rib * 0.45 + lightDot * 0.4 + normR * 0.25, 0, 1);
+        const rgb =
+          shade < 0.45
+            ? mixColor(b.deep, b.mid, shade / 0.45)
+            : mixColor(b.mid, b.light, (shade - 0.45) / 0.55);
+
+        let ch;
+        if (shade < 0.35) ch = '&';
+        else if (shade < 0.55) ch = '=';
+        else if (shade < 0.75) ch = '*';
+        else ch = '+';
+
+        return { ch, color: rgbStr(rgb), z: 25 };
+      }
+
+      return null;
+    }
+
+
+    function sampleLeaf(leaf, col, row, p) {
+      if (p <= 0.01) return null;
+
+      const tipX = leaf.bx + (leaf.tx - leaf.bx) * p;
+      const tipY = leaf.by + (leaf.ty - leaf.by) * p;
+
+      const vx = tipX - leaf.bx;
+      const vy = tipY - leaf.by;
+      const lenSq = vx * vx + vy * vy;
+      if (lenSq < 0.5) return null;
+
+      const t = ((col - leaf.bx) * vx + (row - leaf.by) * vy) / lenSq;
+      if (t < 0 || t > 1) return null;
+
+      const projX = leaf.bx + vx * t;
+      const projY = leaf.by + vy * t;
+      const perpDist = Math.hypot((col - projX) * 0.62, row - projY);
+
+      const maxW = leaf.w * p * Math.sin(Math.pow(t, 0.72) * Math.PI);
+      if (perpDist > maxW) return null;
+
+      const isMidrib = perpDist < 0.45;
+      const shade = clamp(0.35 + (1 - perpDist / Math.max(0.1, maxW)) * 0.45 + (1 - t) * 0.2, 0, 1);
+
+      const forest = [18, 92, 48];
+      const emerald = [34, 168, 86];
+      const mint = [116, 232, 142];
+
+      const rgb = isMidrib
+        ? mint
+        : shade < 0.55
+        ? mixColor(forest, emerald, shade / 0.55)
+        : mixColor(emerald, mint, (shade - 0.55) / 0.45);
+
+      let ch;
+      if (isMidrib) {
+        ch = Math.abs(vx) > Math.abs(vy) * 1.4 ? '~' : vx < 0 ? '\\' : '/';
+      } else if (perpDist > maxW * 0.72) {
+        ch = vx < 0 ? '(' : ')';
+      } else {
+        ch = shade > 0.6 ? '+' : '#';
+      }
+
+      return { ch, color: rgbStr(rgb), z: 18 };
+    }
+
+
+    function sampleVase(col, row, vaseProgress) {
+      if (vaseProgress <= 0.01) return null;
+
+      const currentTopY = VASE_BOT_Y - (VASE_BOT_Y - VASE_TOP_Y) * smoothstep(0, 1, vaseProgress);
+      if (row < currentTopY || row > VASE_BOT_Y) return null;
+
+      const t = clamp((row - VASE_TOP_Y) / (VASE_BOT_Y - VASE_TOP_Y), 0, 1);
+
+      let halfW;
+      if (t < 0.14) {
+        halfW = 14.5 - (t / 0.14) * 3.5;
+      } else if (t < 0.28) {
+        const u = (t - 0.14) / 0.14;
+        halfW = 11.0 + u * 0.8;
+      } else if (t < 0.72) {
+        const u = (t - 0.28) / 0.44;
+        halfW = 11.8 + Math.sin(u * Math.PI) * 5.8;
+      } else {
+        const u = (t - 0.72) / 0.28;
+        halfW = 11.8 + u * 1.4;
+      }
+
+      const dx = col - CENTER_COL;
+      if (Math.abs(dx) > halfW) return null;
+
+      const nx = dx / halfW; 
+
+      const spec = Math.exp(-Math.pow((nx + 0.36) / 0.24, 2));
+      const rimBand = t < 0.06 || Math.abs(t - 0.16) < 0.025 || t > 0.96;
+      const lum = clamp(
+        0.48 - nx * 0.28 + spec * 0.42 + (rimBand ? 0.16 : 0),
+        0.08,
+        1.0
+      );
+
+      const shadowBlue = [54, 78, 110];
+      const midSilver = [142, 174, 208];
+      const brightIce = [218, 236, 252];
+
+      const rgb =
+        lum < 0.52
+          ? mixColor(shadowBlue, midSilver, lum / 0.52)
+          : mixColor(midSilver, brightIce, (lum - 0.52) / 0.48);
+
+      let ch;
+      if (Math.abs(nx) > 0.90) {
+        ch = nx < 0 ? '(' : ')';
+      } else if (rimBand) {
+        ch = '=';
+      } else if (spec > 0.65) {
+        ch = '*';
+      } else if (lum > 0.62) {
+        ch = '+';
+      } else if (lum > 0.44) {
+        ch = '%';
+      } else if (lum > 0.28) {
+        ch = '#';
+      } else {
+        ch = '@';
+      }
+
+      return { ch, color: rgbStr(rgb), z: 22 };
+    }
+
+
+    function sampleInitialSprout(col, row, growth) {
+      if (growth > 0.26) return null;
+      const alpha = 1 - smoothstep(0.14, 0.26, growth);
+      if (alpha <= 0.02) return null;
+
+      const dx = Math.round(col - CENTER_COL);
+      const dy = VASE_BOT_Y - row; 
+      if (dy < 0 || dy > 3 || Math.abs(dx) > 3) return null;
+
+
+      let ch = null;
+      let bright = 1.0;
+      if (dy === 3 && (dx === -2 || dx === 0 || dx === 2)) {
+        ch = dx === -2 ? '\\' : dx === 2 ? '/' : '*';
+        bright = 1.15;
+      } else if (dy === 2 && Math.abs(dx) <= 1) {
+        ch = dx === -1 ? '\\' : dx === 1 ? '/' : '|';
+        bright = 1.05;
+      } else if (dy === 1 && dx === 0) {
+        ch = '|';
+      } else if (dy === 0 && Math.abs(dx) <= 2) {
+        ch = dx === 0 ? '|' : '.';
+        bright = 0.85;
+      }
+
+      if (!ch) return null;
+      return {
+        ch,
+        color: rgbStr([74, 222, 128], bright * alpha),
+        z: 24,
+      };
+    }
+
+    /* =========================================================================
+     * 6. WATER DROPLETS & LIVING BOUQUET ANIMATION LOOP
+     * ========================================================================= */
+    function startBouquetAnimation() {
+      canvas.style.opacity = '1';
+
+      let growth = 0.0; // 0.0 = tiny green sprout, 1.0 = full bloomed bouquet
+      let lastTime = performance.now();
+      let startTime = lastTime;
+
+      const droplets = [];
+      const splashes = [];
+      const dropSymbols = ['\'', '.', '|', ':', '*'];
+      const dropColors = [
+        [56, 189, 248],
+        [125, 211, 252],
+        [186, 230, 253],
+        [14, 165, 233],
+      ];
+
+      let spawnTimer = 0;
+
+      /**
+       * Returns the approximate current top Y (in grid rows) of the growing plant.
+       */
+      function getCurrentCanopyTopRow(g) {
+        return VASE_BOT_Y - 3 - g * 53;
+      }
+
+      function renderFrame(now) {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+        const elapsed = (now - startTime) / 1000;
+
+        // Clear pure black background
+        ctx.fillStyle = '#000000';
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        // Spawn gentle cyan/blue ASCII water droplets from above while growing
+        const isWatering = growth < 1.0;
+        if (isWatering) {
+          spawnTimer += dt;
+          if (spawnTimer >= 0.075) {
+            spawnTimer = 0;
+            const spread = 5 + growth * 28;
+            droplets.push({
+              x: CENTER_COL + (Math.random() * 2 - 1) * spread,
+              y: -Math.floor(originY / cellH) - 2, // Start right from top edge of viewport!
+              vx: (Math.random() - 0.5) * 1.4,
+              vy: 28 + Math.random() * 12,
+              ch: dropSymbols[randInt(0, dropSymbols.length - 1)],
+              color: dropColors[randInt(0, dropColors.length - 1)],
+            });
+          }
+        }
+
+        // Update water droplets and trigger growth + soft water sounds upon contact
+        const canopyTop = getCurrentCanopyTopRow(growth);
+        for (let i = droplets.length - 1; i >= 0; i--) {
+          const d = droplets[i];
+          d.x += d.vx * dt;
+          d.y += d.vy * dt;
+
+          // Contact height adapts smoothly from the tiny bottom sprout up to the blooming canopy
+          const contactRow = clamp(
+            canopyTop + Math.abs(d.x - CENTER_COL) * 0.35,
+            10,
+            VASE_BOT_Y - 1
+          );
+
+          if (d.y >= contactRow) {
+            // Advance growth organically as water droplets nourish the plant
+            if (growth < 1.0) {
+              growth = Math.min(1.0, growth + 0.0115);
+            }
+
+            // Spawn delicate cyan splash characters
+            for (let s = 0; s < 2; s++) {
+              splashes.push({
+                x: d.x + (Math.random() * 2 - 1) * 1.8,
+                y: contactRow - Math.random() * 1.2,
+                vx: (Math.random() * 2 - 1) * 6,
+                vy: -4 - Math.random() * 5,
+                life: 0.28,
+                ch: Math.random() < 0.5 ? '*' : '\'',
+              });
+            }
+
+            // Play soothing water droplet sound periodically
+            if (Math.random() < 0.36) {
+              sound.playWaterDroplet();
+            }
+
+            droplets.splice(i, 1);
+          }
+        }
+
+        // Ensure steady organic growth even if frame rate varies
+        if (growth < 1.0 && elapsed > 0.6) {
+          growth = Math.min(1.0, growth + dt * 0.085);
+        }
+
+        // Update splashes
+        for (let i = splashes.length - 1; i >= 0; i--) {
+          const sp = splashes[i];
+          sp.x += sp.vx * dt;
+          sp.y += sp.vy * dt;
+          sp.vy += 22 * dt;
+          sp.life -= dt;
+          if (sp.life <= 0) splashes.splice(i, 1);
+        }
+
+        // Compute subtle living breeze sway (anchored at 0 at the bottom vase!)
+        const breezeStrength = smoothstep(0.65, 1.0, growth);
+
+        // Render the dense colored ASCII bouquet grid (anchored flush at bottom-center)
+        for (let r = 0; r < ROWS; r++) {
+          // Height factor from bottom (0 at vase base -> 1 at top blooms)
+          const heightFactor = clamp((VASE_TOP_Y - r) / VASE_TOP_Y, 0, 1);
+          const swayX =
+            breezeStrength *
+            Math.sin(elapsed * 1.45 + heightFactor * 2.2) *
+            (heightFactor * 1.15);
+
+          const drawY = originY + r * cellH;
+          if (drawY < -cellH || drawY > viewH + cellH) continue;
+
+          for (let c = 0; c < COLS; c++) {
+            const sampleCol = c - swayX;
+            let best = null;
+
+            // 1. Initial green sprout at bottom center
+            const sprout = sampleInitialSprout(c, r, growth);
+            if (sprout) best = sprout;
+
+            // 2. Shaded silver-blue ASCII vase (no sway so it stays planted firmly at bottom center)
+            const vase = sampleVase(c, r, smoothstep(0.03, 0.26, growth));
+            if (vase && (!best || vase.z >= best.z)) best = vase;
+
+            // 3. Curving emerald & forest green stems
+            if (growth > 0.10) {
+              for (let i = 0; i < BLOSSOMS.length; i++) {
+                const b = BLOSSOMS[i];
+                const stemP = smoothstep(b.stemStartG, b.stemEndG, growth);
+                if (stemP <= 0.01) continue;
+
+                const res = distToBezier(
+                  sampleCol,
+                  r,
+                  b.stemStart,
+                  b.stemCtrl,
+                  { x: b.x, y: b.y },
+                  stemP
+                );
+                if (res.dist < 0.68) {
+                  const shade = clamp(0.4 + (1 - res.dist / 0.68) * 0.45 + res.t * 0.15, 0, 1);
+                  const stemRgb = mixColor([18, 96, 48], [62, 198, 108], shade);
+                  const tx = res.tangent.x;
+                  const ch =
+                    Math.abs(tx) < 0.25 ? '|' : tx < 0 ? '\\' : '/';
+                  const cell = { ch, color: rgbStr(stemRgb), z: 14 };
+                  if (!best || cell.z >= best.z) best = cell;
+                }
+              }
+            }
+
+            // 4. Layered green leaves
+            if (growth > 0.25) {
+              for (let i = 0; i < LEAVES.length; i++) {
+                const lf = LEAVES[i];
+                const lp = smoothstep(lf.startG, lf.endG, growth);
+                const cell = sampleLeaf(lf, sampleCol, r, lp);
+                if (cell && (!best || cell.z >= best.z)) best = cell;
+              }
+            }
+
+            // 5. Multi-colored roses, tulips, and wildflowers
+            if (growth > 0.40) {
+              for (let i = 0; i < BLOSSOMS.length; i++) {
+                const b = BLOSSOMS[i];
+                const bp = smoothstep(b.startG, b.endG, growth);
+                const cell = sampleBlossom(b, sampleCol, r, bp, elapsed);
+                if (cell && (!best || cell.z >= best.z)) best = cell;
+              }
+            }
+
+            // 6. Delicate white baby's-breath highlights
+            if (growth > 0.72) {
+              const bbP = smoothstep(0.72, 1.0, growth);
+              for (let i = 0; i < BABYS_BREATH.length; i++) {
+                const bb = BABYS_BREATH[i];
+                const dx = (sampleCol - bb.x) * 0.62;
+                const dy = r - bb.y;
+                const d = Math.hypot(dx, dy);
+                if (d < 1.25 * bbP) {
+                  const twinkle = 0.82 + 0.18 * Math.sin(elapsed * 2.6 + i * 1.7);
+                  const ch = d < 0.55 ? '*' : i % 2 === 0 ? '+' : '.';
+                  const cell = {
+                    ch,
+                    color: rgbStr([248, 250, 252], twinkle),
+                    z: 29,
+                  };
+                  if (!best || cell.z >= best.z) best = cell;
+                }
+              }
+            }
+
+            if (best) {
+              ctx.fillStyle = best.color;
+              ctx.fillText(best.ch, originX + c * cellW, drawY);
+            }
+          }
+        }
+
+        // Render falling cyan/blue ASCII water droplets across the full viewport
+        for (let i = 0; i < droplets.length; i++) {
+          const d = droplets[i];
+          const px = originX + d.x * cellW;
+          const py = originY + d.y * cellH;
+          if (py >= -cellH && py <= viewH) {
+            ctx.fillStyle = rgbStr(d.color, 0.95);
+            ctx.fillText(d.ch, px, py);
+          }
+        }
+
+        // Render tiny cyan splash characters on impact
+        for (let i = 0; i < splashes.length; i++) {
+          const sp = splashes[i];
+          const px = originX + sp.x * cellW;
+          const py = originY + sp.y * cellH;
+          const alpha = clamp(sp.life / 0.28, 0, 1);
+          ctx.fillStyle = rgbStr([186, 230, 253], alpha);
+          ctx.fillText(sp.ch, px, py);
+        }
+
+        requestAnimationFrame(renderFrame);
+      }
+
+      requestAnimationFrame(renderFrame);
+    }
+
+    // Launch immediately upon load with zero overlays or buttons
+    window.addEventListener('DOMContentLoaded', () => {
+      sound.unlock();
+      runTerminalSequence();
+    });
+  </script>
+</body>
+</html>
